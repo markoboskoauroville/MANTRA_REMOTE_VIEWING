@@ -64,7 +64,7 @@ then Tailnet.places (this phone left out), each entered by `Session.enter`. Phon
 (phone → phone switches start a fresh link).
 
 **State 15.11.2026, v57:** a phone's menu (edge swipe) has ⟳: AUTO → PORTRAIT → LANDSCAPE on the far phone by adb
-shell (`settings put system accelerometer_rotation 0/1`, `user_rotation 0/1`), remembered per address (prefs file
+shell (`settings put system accelerometer_rotation 0` (never 1: AUTO leaves it off, since v68), `user_rotation 0/1`), remembered per address (prefs file
 mantra_phone_rotation) and set again on every connect. This phone turns with the far picture (wider than tall =
 sensor landscape). Apps that fix their own orientation ignore the lock.
 

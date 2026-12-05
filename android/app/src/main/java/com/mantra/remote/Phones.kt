@@ -125,7 +125,7 @@ fun PhoneScreen(phone: Phone, pin: String = "", onMac: () -> Unit) {
         val cmd = when (r) {
             ROT_PORTRAIT -> "settings put system accelerometer_rotation 0; settings put system user_rotation 0"
             ROT_LANDSCAPE -> "settings put system accelerometer_rotation 0; settings put system user_rotation 1"
-            else -> "settings put system accelerometer_rotation 1"
+            else -> "settings put system accelerometer_rotation 0"   // AUTO leaves the phone off: auto-rotate is never switched on (Marko, 16.11.2026)
         }
         Thread { a.shell(cmd) }.start()
     }
