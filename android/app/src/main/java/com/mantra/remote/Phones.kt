@@ -125,7 +125,7 @@ fun PhoneScreen(phone: Phone, pin: String = "", onMac: () -> Unit) {
         val cmd = when (r) {
             ROT_PORTRAIT -> "settings put system accelerometer_rotation 0; settings put system user_rotation 0"
             ROT_LANDSCAPE -> "settings put system accelerometer_rotation 0; settings put system user_rotation 1"
-            else -> "settings put system accelerometer_rotation 0"   // AUTO leaves the phone off: auto-rotate is never switched on (Marko, 16.11.2026)
+            else -> return   // AUTO (stored from older versions): writes nothing, the phone's auto-rotate is never touched (Marko, 5.12.2026)
         }
         Thread { a.shell(cmd) }.start()
     }
@@ -303,7 +303,7 @@ fun PhoneScreen(phone: Phone, pin: String = "", onMac: () -> Unit) {
                 PhoneKey("⌨", Modifier.weight(1f)) { keyboard = !keyboard; menu = false }
             }
             // stays open, so a second tap steps on to the next way
-            PhoneKey("⟳ " + when (rotation) { ROT_PORTRAIT -> "PORTRAIT"; ROT_LANDSCAPE -> "LANDSCAPE"; else -> "AUTO (TURNS ITSELF)" },
+            PhoneKey("⟳ " + when (rotation) { ROT_PORTRAIT -> "PORTRAIT"; ROT_LANDSCAPE -> "LANDSCAPE"; else -> "PHONE'S OWN (UNTOUCHED)" },
                 Modifier.fillMaxWidth()) { rotation = (rotation + 1) % 3 }
             androidx.compose.material3.Text(status, color = Color(0xFF7FE0E6), fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp),
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 4, modifier = Modifier.fillMaxWidth().padding(4.dp))
