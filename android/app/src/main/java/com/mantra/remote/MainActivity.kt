@@ -769,7 +769,7 @@ private fun Setup(prefs: android.content.SharedPreferences, s: Session) {
                     android.net.Uri.parse("https://github.com/markoboskoauroville/MANTRA_REMOTE_VIEWING/releases/latest")))
             }) {
                 T("MANTRA REMOTE VIEWING ▊", Amber, 26, bold = true)
-                T("v" + BuildConfig.VERSION_NAME + "  ·  tap for the latest version", AmberDim, 13)
+                T("v" + BuildConfig.VERSION_NAME, AmberDim, 13)   // v69 (Marko, 7.12.2026: "I just need to see v and version number")
             }
             Key("✕", Modifier.width(60.dp), size = 22) { activity?.finish() }   // closes the app: link, service (Tailscale stays on, v32)
         }
@@ -1724,7 +1724,8 @@ private fun Live(s: Session) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 // "update the app should list current version also" (Marko, 8.11.2026)
                 val current = remember { runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName }.getOrNull() ?: "?" }
-                Key("⬇ UPDATE APP", Modifier.weight(1f), size = 14, sub = "NOW v$current") {
+                // v69 (Marko, 7.12.2026): only "v" and the number; a press opens the GitHub page of the latest version, as in every app
+                Key("v$current", Modifier.weight(1f), size = 14) {
                     activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                         android.net.Uri.parse("https://github.com/markoboskoauroville/MANTRA_REMOTE_VIEWING/releases/latest")))
                 }

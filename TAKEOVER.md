@@ -1,5 +1,7 @@
 # TAKEOVER: Mantra Remote Viewing (Android)
 
+**State 7.12.2026, v69 (Marko: "I just need to see v and version number … when I press the button … I'm going to go to the actual site GitHub to get latest version"):** the title line on the first page is only `v69` (was "v68 · tap for the latest version"); the key in settings is only `v69` (was "⬇ UPDATE APP / NOW v68"). Both still open releases/latest. Built by Actions; not tried on a phone.
+
 **State 19.11.2026, v64 → v66 (Marko: "built in server and viewer for VNC inside the app ... The user does not need to install anything"; then "custom password without any security limitations. It can be even one one number"):**
 - **Built-in VNC server** (`VncServer.kt`, `ScreenShareService.kt`, pure Kotlin): first page card SHARE THIS PHONE (VNC). On → Android's
   consent "Start recording or casting with Mantra Remote Viewing?" (Entire screen forced by MediaProjectionConfig.createConfigForDefaultDisplay)
