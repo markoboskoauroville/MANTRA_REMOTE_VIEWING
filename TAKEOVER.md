@@ -1,5 +1,7 @@
 # TAKEOVER: Mantra Remote Viewing (Android)
 
+**State 7.12.2026, v70 (Marko: "when I'm connecting to virtual machine I have a button to switch between open apps. Same as I have on the Mac … when I click app it goes to the next one … a tab name … and then in a small letter, app"):** on the VM a key `TAB` with the small word `app`, in the upright row (after FIT) and in the sideways rail (after NEXT TAB). It sends Super_L+Tab, the one switching key the VM's dock binds (vm-chromium desktop/chromium-vm-dock.py `<Super>Tab`): each press = the next program. Mac layouts unchanged (APPS). Built by Actions; NOT tried against the VM or on a phone.
+
 **State 7.12.2026, v69 (Marko: "I just need to see v and version number … when I press the button … I'm going to go to the actual site GitHub to get latest version"):** the title line on the first page is only `v69` (was "v68 · tap for the latest version"); the key in settings is only `v69` (was "⬇ UPDATE APP / NOW v68"). Both still open releases/latest. Built by Actions; not tried on a phone.
 
 **State 19.11.2026, v64 → v66 (Marko: "built in server and viewer for VNC inside the app ... The user does not need to install anything"; then "custom password without any security limitations. It can be even one one number"):**

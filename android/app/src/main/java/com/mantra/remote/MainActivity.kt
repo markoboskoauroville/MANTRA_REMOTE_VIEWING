@@ -157,7 +157,7 @@ private fun helpText(label: String): String {
         l == "⌃" || l == "^" -> "Control: a tap presses it down on the Mac (lit). The next key or click goes with it, then it is let go. A second tap on it lets it go without a key."
         l == "⇧" -> "Shift. Tap it, then the next key: they are pressed together. It turns off after one use."
         l == "ESC" -> "Escape: closes a menu or a dialog, cancels."
-        l == "TAB" -> "Tab: the next field. With ⌘ first, it switches between apps."
+        l == "TAB" -> "Tab: the next field. With ⌘ first, it switches between apps. On the virtual machine, the key TAB with the small word app goes to the next open program, one press each."
         l == "⏎" -> "Return: confirms, sends, a new line."
         l == "⌫" -> "Delete: removes the letter before the cursor."
         l == "←" || l == "→" || l == "↑" || l == "↓" -> "The arrow key, as on the Mac's keyboard."
@@ -1138,6 +1138,15 @@ private fun Live(s: Session) {
         rfb.probe()
     }
 
+    // v70 TAB / app (Marko, 7.12.2026: "when I'm connecting to virtual machine I have a button to switch between open apps.
+    // Same as I have on the Mac ... when I click app it goes to the next one ... a tab name ... and then in a small letter,
+    // app"): the VM's dock binds one switching key, Super+Tab (vm-chromium desktop/chromium-vm-dock.py); each press = the
+    // next program. Tab is inside the Super press, so the dock does not read it as Super alone.
+    fun vmNextApp() {
+        releaseMods()
+        travelling("TAB · NEXT APP")
+        rfb.key(K_CMD, true); rfb.key(K_TAB, true); rfb.key(K_TAB, false); rfb.key(K_CMD, false); rfb.probe()
+    }
     // v52 NEW TAB: ⌘T, a new tab in iTerm, Chrome, Safari and Finder alike (Ctrl+T on the Linux machine's Chrome)
     // v54 (Marko, 14.11.2026: "action button at the first row, which is space button. Command v."): PASTE = ⌘V
     // (Ctrl+V on the Linux machine); SPACE goes through tapKey, so a lit modifier joins it
@@ -1700,7 +1709,10 @@ private fun Live(s: Session) {
         Key("⛶", Modifier.weight(0.6f), active = true, size = 22, padH = ROW_PAD) { s.full = true }
         Key("VIEW", Modifier.weight(1f), active = viewOnly, size = 14, padH = ROW_PAD) { viewOnly = !viewOnly; if (viewOnly) mouseMode = false }   // lit = view only (Marko, 26.10.2026)
         Key("⇥", Modifier.weight(0.6f), size = 22, padH = ROW_PAD) { nextTab() }
-        if (lx) Key("FIT", Modifier.weight(1f), active = fitView, size = 14, padH = ROW_PAD) { fitVm() }
+        if (lx) {
+            Key("FIT", Modifier.weight(1f), active = fitView, size = 14, padH = ROW_PAD) { fitVm() }
+            Key("TAB", Modifier.weight(1f), size = 14, sub = "app", padH = ROW_PAD) { vmNextApp() }
+        }
         else {
             Key("⇄", Modifier.weight(0.7f), size = 22, sub = if (monitor == 0) "BENQ" else "MACBOOK", padH = 2) { monitor = 1 - monitor }
             Key("DOCK", Modifier.weight(1f), size = 14, padH = ROW_PAD, onLongClick = { dock() }) { dockHiding() }
@@ -1872,6 +1884,7 @@ private fun Live(s: Session) {
                 RailKey("NEXT", "TAB", RailState.OFF) { nextTab() }
                 if (!lx) RailKey("DOCK", null, RailState.OFF, onLongClick = { dock() }) { dockHiding() }
                 if (!lx) RailKey("APPS", null, RailState.OFF, onLongClick = { appsStep(-1) }) { appsStep(1) }
+                if (lx) RailKey("TAB", "app", RailState.OFF) { vmNextApp() }
                 RailKey("SCROLL", null, if (scrollMode) RailState.ON else RailState.OFF) { scrollMode = !scrollMode }
                 RailKey("FPS", FPS[fpsIndex].first, RailState.OFF, onLongClick = { fpsMenu = true }) { fpsIndex = (fpsIndex + 1) % FPS.size }
                 RailKey("COL", colours.label, RailState.OFF, onLongClick = { coloursMenu = true }) {
