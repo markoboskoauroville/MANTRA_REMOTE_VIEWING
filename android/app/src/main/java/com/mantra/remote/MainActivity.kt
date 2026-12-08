@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -122,6 +123,54 @@ private const val PREFS = "remote"
 
 /** The key whose explanation is open (a long press on any key, Marko 25.10.2026), or null. */
 private val helpFor = mutableStateOf<String?>(null)
+/** v71: set by a delete key held for three seconds; holds what CLEAR ALL does (select all, one delete). */
+private val clearAllAsk = mutableStateOf<(() -> Unit)?>(null)
+private const val REPEAT_FIRST_MS = 350L   // held this long, a repeating key starts to repeat
+private const val REPEAT_START_MS = 110L   // the first gap between repeats; each next gap is 12 % shorter
+private const val REPEAT_FASTEST_MS = 22L
+private const val CLEAR_ASK_MS = 3000L
+
+/**
+ * v71 (Marko, 8.12.2026: "I want to long press and then [back]space is working and then even exponentially speeding up
+ * deletion … after three seconds of keeping my finger on the thing, it can appear which ask, would you like to clear
+ * all?"): a key that works while it is held. A tap is one press; held for a third of a second it starts to repeat, faster
+ * and faster (a finger that only scrolls the row of keys presses nothing); with
+ * [onAsk], three seconds of holding stop the repeating and ask. No explanation popup on these keys: it was in the way.
+ */
+private fun Modifier.holdRepeat(onDown: () -> Unit, onRepeat: () -> Unit, onAsk: (() -> Unit)? = null): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        val t0 = System.currentTimeMillis()
+        var gap = REPEAT_FIRST_MS
+        var acted = false
+        while (true) {
+            val wait = if (onAsk != null) gap.coerceAtMost((CLEAR_ASK_MS - (System.currentTimeMillis() - t0)).coerceAtLeast(1L)) else gap
+            // 1 = the finger lifted, 2 = the gesture was taken away (the row of keys is being scrolled), null = still held
+            val end = withTimeoutOrNull(wait) { if (waitForUpOrCancellation() != null) 1 else 2 }
+            if (end == 1 && !acted) onDown()          // a plain tap: one press, as before
+            if (end != null) break
+            if (onAsk != null && System.currentTimeMillis() - t0 >= CLEAR_ASK_MS) { onAsk(); waitForUpOrCancellation(); break }
+            if (!acted) { acted = true; onDown() } else onRepeat()
+            gap = if (gap == REPEAT_FIRST_MS) REPEAT_START_MS else (gap * 88 / 100).coerceAtLeast(REPEAT_FASTEST_MS)
+        }
+    }
+}
+
+/** v71: the question after a delete key was held for three seconds. CLEAR ALL = select all, then one delete. */
+@Composable
+private fun ClearAllPopup() {
+    val act = clearAllAsk.value ?: return
+    Dialog(onDismissRequest = { clearAllAsk.value = null }) {
+        Column(Modifier.background(Bg).border(1.dp, Rule).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            T("⌫", Amber, 22, bold = true)
+            T("Would you like to clear all? Everything in the field is selected and deleted.", Color(0xFFF2DDB4), 16)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f).height(56.dp).background(Amber).clickable { clearAllAsk.value = null; act() }, contentAlignment = Alignment.Center) { T("CLEAR ALL", Bg, 16, bold = true, oneLine = true) }
+                Box(Modifier.weight(1f).height(56.dp).background(BgRaised).border(1.dp, Rule).clickable { clearAllAsk.value = null }, contentAlignment = Alignment.Center) { T("NO", Amber, 16, bold = true, oneLine = true) }
+            }
+        }
+    }
+}
 
 /** What each key does, in a sentence or two. Found by the key's word, so every layout shares one text. */
 private fun helpText(label: String): String {
@@ -159,7 +208,7 @@ private fun helpText(label: String): String {
         l == "ESC" -> "Escape: closes a menu or a dialog, cancels."
         l == "TAB" -> "Tab: the next field. With ⌘ first, it switches between apps. On the virtual machine, the key TAB with the small word app goes to the next open program, one press each."
         l == "⏎" -> "Return: confirms, sends, a new line."
-        l == "⌫" -> "Delete: removes the letter before the cursor."
+        l == "⌫" -> "Delete: removes the letter before the cursor. Held, it keeps deleting, faster and faster; after three seconds it asks whether to clear all."
         l == "←" || l == "→" || l == "↑" || l == "↓" -> "The arrow key, as on the Mac's keyboard."
         l == "FIT" || l == "FITTED" -> "Linux machine only: FIT fills the phone with the picture, its shape kept, the machine's own size untouched. One finger drags across the picture, a tap clicks, a long press drags with the button. Tap again for the whole picture."
         l == "CONNECT" -> "Switches Tailscale on, finds the Mac by itself (home Wi-Fi or Tailscale, the first that answers) and logs in with the user and password above. The app does this by itself when it opens."
@@ -571,6 +620,7 @@ private fun App(prefs: android.content.SharedPreferences, session: Session) {
             Phase.LIVE -> Live(session)
         }
         HelpPopup()
+        ClearAllPopup()
     }
     // v16: a phone on the whole screen, over the Mac or over the first screen (a phone needs no Mac); v53: outside the
     // safe-area padding, so its picture reaches every edge of the glass
@@ -677,9 +727,11 @@ private fun MacroButton(word: String, onClick: () -> Unit) {
 /** A finger-sized key: amber box line, label inside, lit while active. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Key(label: String, modifier: Modifier = Modifier, active: Boolean = false, size: Int = 16, sub: String? = null, padH: Int = 10, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun Key(label: String, modifier: Modifier = Modifier, active: Boolean = false, size: Int = 16, sub: String? = null, padH: Int = 10, onLongClick: (() -> Unit)? = null, repeats: Boolean = false, onAsk: (() -> Unit)? = null, onClick: () -> Unit) {
     val view = LocalView.current
     MacroButton(label, onClick)
+    val clickNow by androidx.compose.runtime.rememberUpdatedState(onClick)
+    val askNow by androidx.compose.runtime.rememberUpdatedState(onAsk)
     // v15 (Marko, 26.10.2026: "When I press a button, the symbol ... needs to change color to white for half a
     // second, so I know I pressed it"): every press lights the symbol white for PRESS_FLASH_MS
     var flash by remember { mutableStateOf(0) }
@@ -690,9 +742,15 @@ private fun Key(label: String, modifier: Modifier = Modifier, active: Boolean = 
             .height(52.dp)
             .background(if (active) Amber else BgRaised)
             .border(1.dp, if (lit) Color.White else if (active) AmberGlow else Rule)
-            .combinedClickable(
-                onLongClick = { flash++; view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); (onLongClick ?: { helpFor.value = label })() },
-            ) { flash++; view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() }
+            .then(
+                if (repeats) Modifier.holdRepeat(
+                    onDown = { flash++; view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); clickNow() },
+                    onRepeat = { flash++; clickNow() },
+                    onAsk = if (onAsk == null) null else ({ view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); askNow?.invoke() }),
+                ) else Modifier.combinedClickable(
+                    onLongClick = { flash++; view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); (onLongClick ?: { helpFor.value = label })() },
+                ) { flash++; view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() }
+            )
             .padding(horizontal = padH.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -921,6 +979,7 @@ private const val K_TAB = 0xff09
 private const val K_BRACERIGHT = 0x7d
 private const val K_D = 0x64
 private const val K_T = 0x74
+private const val K_A = 0x61
 private const val K_V = 0x76
 private const val K_SPACE = 0x20
 private const val K_RETURN = 0xff0d
@@ -1155,6 +1214,15 @@ private fun Live(s: Session) {
         travelling("⌘V PASTE")
         val m = if (lx) K_CTRL else K_CMD
         rfb.key(m, true); rfb.key(K_V, true); rfb.key(K_V, false); rfb.key(m, false)
+        rfb.probe()
+    }
+    /** v71: CLEAR ALL after a long hold on delete: select all (⌘A on the Mac, Ctrl+A on Linux), then one delete. */
+    fun clearAll() {
+        releaseMods()
+        travelling("CLEAR ALL")
+        val m = if (lx) K_CTRL else K_CMD
+        rfb.key(m, true); rfb.key(K_A, true); rfb.key(K_A, false); rfb.key(m, false)
+        rfb.key(K_BACKSPACE, true); rfb.key(K_BACKSPACE, false)
         rfb.probe()
     }
     fun newTab() {
@@ -1621,8 +1689,8 @@ private fun Live(s: Session) {
             // v28: the Linux machine gets a pure ⌘ (Super alone = its dock)
             if (lx) Key("⌘", Modifier.width(56.dp), size = 20, sub = "command") { cmdAlone() }
             Key("⏎", Modifier.width(52.dp), size = 18, padH = 2) { tapKey(K_RETURN) }
-            Key("⌫", Modifier.width(52.dp), size = 18, padH = 2) { tapKey(K_BACKSPACE) }
-            Key("␣", Modifier.width(64.dp), size = 20, sub = "SPACE") { tapKey(K_SPACE) }
+            Key("⌫", Modifier.width(52.dp), size = 18, padH = 2, repeats = true, onAsk = { clearAllAsk.value = { clearAll() } }) { tapKey(K_BACKSPACE) }
+            Key("␣", Modifier.width(64.dp), size = 20, sub = "SPACE", repeats = true) { tapKey(K_SPACE) }
             Key("⌘V", Modifier.width(56.dp), size = 16, sub = "PASTE") { paste() }
             Key("↑", Modifier.width(52.dp), size = 18, padH = 2) { tapKey(K_UP) }
             Key("↓", Modifier.width(52.dp), size = 18, padH = 2) { tapKey(K_DOWN) }
@@ -1858,8 +1926,8 @@ private fun Live(s: Session) {
                 }
                 if (lx) RailKey("⌘", "command", RailState.OFF) { cmdAlone() }
                 RailKey("⏎", null, RailState.OFF) { tapKey(K_RETURN) }
-                RailKey("⌫", null, RailState.OFF) { tapKey(K_BACKSPACE) }
-                RailKey("SPACE", null, RailState.OFF) { tapKey(K_SPACE) }
+                RailKey("⌫", null, RailState.OFF, repeats = true, onAsk = { clearAllAsk.value = { clearAll() } }) { tapKey(K_BACKSPACE) }
+                RailKey("SPACE", null, RailState.OFF, repeats = true) { tapKey(K_SPACE) }
                 RailKey("⌘V", "PASTE", RailState.OFF) { paste() }
                 RailKey("TAB", null, RailState.OFF) { tapKey(K_TAB) }
                 if (!lx) RailKey("LOGIN", null, if (s.loginPassword.isEmpty()) RailState.DEAD else RailState.OFF) { login() }
@@ -2026,9 +2094,11 @@ private enum class RailState(val color: Color) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ColumnScope.RailKey(word: String, whisper: String?, state: RailState, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun ColumnScope.RailKey(word: String, whisper: String?, state: RailState, onLongClick: (() -> Unit)? = null, repeats: Boolean = false, onAsk: (() -> Unit)? = null, onClick: () -> Unit) {
     val view = LocalView.current
     MacroButton(word, onClick)
+    val clickNow by androidx.compose.runtime.rememberUpdatedState(onClick)
+    val askNow by androidx.compose.runtime.rememberUpdatedState(onAsk)
     var flash by remember { mutableStateOf(0) }
     LaunchedEffect(flash) { if (flash > 0) { kotlinx.coroutines.delay(PRESS_FLASH_MS); flash = 0 } }
     val lit = flash > 0
@@ -2036,9 +2106,15 @@ private fun ColumnScope.RailKey(word: String, whisper: String?, state: RailState
         Modifier
             .weight(1f)
             .fillMaxWidth()
-            .combinedClickable(
-                onLongClick = { flash++; view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); (onLongClick ?: { helpFor.value = word })() },
-            ) { if (state != RailState.DEAD) { flash++; view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() } },
+            .then(
+                if (repeats) Modifier.holdRepeat(
+                    onDown = { flash++; view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); clickNow() },
+                    onRepeat = { flash++; clickNow() },
+                    onAsk = if (onAsk == null) null else ({ view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); askNow?.invoke() }),
+                ) else Modifier.combinedClickable(
+                    onLongClick = { flash++; view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); (onLongClick ?: { helpFor.value = word })() },
+                ) { if (state != RailState.DEAD) { flash++; view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); onClick() } }
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
