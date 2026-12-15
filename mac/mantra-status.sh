@@ -8,6 +8,7 @@ BAD=0
 
 printf "\n${BOLD}MANTRA REMOTE — pre-flight${RST}\n\n"
 
+export TAILSCALE_BE_CLI=1   # 15.12.2026: else the Tailscale binary may open a second menu-bar program
 TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 [[ -x "$TS" ]] || TS="$(command -v tailscale || echo /nonexistent)"
 
