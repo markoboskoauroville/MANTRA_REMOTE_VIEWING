@@ -30,6 +30,7 @@ if [[ ! -d /Applications/Tailscale.app ]] && ! command -v tailscale >/dev/null 2
   brew install --cask tailscale-app || brew install --cask tailscale
 fi
 
+export TAILSCALE_BE_CLI=1   # 15.12.2026: else the Tailscale binary may open a second menu-bar program
 TS=/Applications/Tailscale.app/Contents/MacOS/Tailscale
 if [[ ! -x "$TS" ]]; then
   TS="$(command -v tailscale || true)"
