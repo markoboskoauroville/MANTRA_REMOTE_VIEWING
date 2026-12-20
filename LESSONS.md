@@ -127,3 +127,9 @@ v41 made L/R hold the button down; Marko meant that while L is lit every tap is 
 - While the screen is shared (MediaProjection), Android 15 hides any app window that shows a password field (sensitive content protection): our first page has the Mac password field, so it records BLACK; the launcher and the remote-viewing screen record fine. Not a bug in VncServer.
 - The phone's VNC server answers an incremental update request only when a tile changed (it waits), so `phonevnc record` reads in a thread and writes frames by the wall clock.
 - The 8790 door: loopback (adb forward) is free, any other address needs X-Mantra-Token (door.token). Over Tailscale without adb the VNC share is the way in.
+
+## 20.12.2026 (close)
+- Tailscale between the Mac and a phone acting as hotspot was RELAYED (DERP Warsaw, 114-163 ms) while the hotspot itself answers in 3-59 ms; Bonjour does not reach a phone's own hotspot clients, so the app must sweep its own /24s (v79 MacFinder.sweep).
+- A phone screenshot through the share shows the share password on the app's first page: black it out before any picture leaves the Mac.
+- macOS has no `timeout` command; a shell loop with it silently skips the step.
+- phonevnc tapdelay: request only below the status bar, the recording timer changes every second.
