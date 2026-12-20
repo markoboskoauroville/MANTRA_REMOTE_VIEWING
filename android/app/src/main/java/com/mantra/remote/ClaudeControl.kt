@@ -86,6 +86,7 @@ class ClaudeControl : AccessibilityService() {
             val s = instance ?: return
             val node = s.inputField() ?: return
             if (!node.isEditable) return
+            node.refresh()
             val text = node.text?.toString() ?: return
             val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text.dropLast(1)) }
             node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
@@ -322,6 +323,7 @@ class ClaudeControl : AccessibilityService() {
     private fun typeText(t: String): Boolean {
         val node = inputField() ?: return false
         if (!node.isEditable) return false
+        node.refresh()                                   // v73: the field's text as it is now, not as it was cached
         val existing = node.text?.toString() ?: ""
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + t) }
         return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)

@@ -220,11 +220,16 @@ def main(a):
             b = 8 if d == 'up' else 16
             v.pointer(b, x, y); v.pointer(0, x, y); print('scroll', d)
         elif cmd == 'type':
-            for ch in ' '.join(args):
-                c = ord(ch)
-                v.key(0xff0d if ch == '\n' else c if 0x20 <= c <= 0x7e or 0xa0 <= c <= 0xff else 0x01000000 | c)
-                time.sleep(0.03)
-            print('typed', len(' '.join(args)), 'characters')
+            # all letters in one burst (the app types what arrives within 80 ms in one go); long text in pieces of 40
+            text = ' '.join(args)
+            for i in range(0, len(text), 40):
+                burst = b''
+                for ch in text[i:i + 40]:
+                    c = ord(ch)
+                    sym = 0xff0d if ch == '\n' else c if 0x20 <= c <= 0x7e or 0xa0 <= c <= 0xff else 0x01000000 | c
+                    burst += struct.pack('>BBxxI', 4, 1, sym) + struct.pack('>BBxxI', 4, 0, sym)
+                v.s.sendall(burst); time.sleep(0.4)
+            print('typed', len(text), 'characters')
         elif cmd == 'key':
             if not args or args[0] not in KEYS: die('key ' + '|'.join(KEYS))
             v.key(KEYS[args[0]]); print('key', args[0])

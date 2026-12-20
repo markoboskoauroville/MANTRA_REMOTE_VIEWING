@@ -485,6 +485,13 @@ object VncServer {
 
         private fun key(sym: Int) {
             if (!ClaudeControl.isUp()) return
+            // a letter joins the others at once (here, as it arrives); the worker types what gathered 80 ms later
+            val letter = when {
+                sym in 0x20..0x7e || sym in 0xa0..0xff -> String(Character.toChars(sym))
+                (sym and 0xff000000.toInt()) == 0x01000000 -> String(Character.toChars(sym and 0xffffff))
+                else -> null
+            }
+            if (letter != null) { synchronized(typed) { typed.append(letter) }; input.execute { Thread.sleep(80); flushTyped() }; return }
             input.execute {
                 when (sym) {
                     0xff1b -> ClaudeControl.remoteGlobal(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
@@ -502,6 +509,14 @@ object VncServer {
                     }
                 }
             }
+        }
+
+        // v73: letters that come close together are typed in ONE go: each typing replaces the field's text with "old +
+        // new", and a field that has not yet shown the letter before lost it (only the last letter of "ab1" stayed)
+        private val typed = StringBuilder()
+        private fun flushTyped() {
+            val t = synchronized(typed) { typed.toString().also { typed.setLength(0) } }
+            if (t.isNotEmpty()) { ClaudeControl.remoteText(t); Thread.sleep(60) }
         }
     }
 
