@@ -316,3 +316,8 @@ in the phone's portrait proportion (the phone sends its aspect); vertical scroll
 close the switcher, the viewer goes to that app's window. (3) Order: open apps first, most recently used top left; below,
 apps that were open and are now closed, most recently closed first (small file, survives restart, cap ~60); live order.
 The ⌃ double-tap square stays. (4) Updater and existing doors untouched. **Status:** saved 20.12.2026, work starting.
+
+## 20.12.2026: v77, SHARE and CLAUDE CONTROL side by side, both always visible
+> "For remote control, this is a bug if Claude Control is enabled and I cannot disable it because button is disappearing, typical bug. So you need to leave this on screen and give it status on off and that's it. Please build new version. Share this phone on VNC and control be sharing the same row so I have two buttons in one space, also thinking about my real estate."
+
+Strategy tab: one row at the top of the first page, two equal buttons [SHARE PHONE: ON/OFF] [CLAUDE CONTROL: ON/OFF], always visible; on = filled (lit), off = outline. CLAUDE CONTROL opens the service's Accessibility settings in both states (the true state re-read on resume). The big "CLAUDE CONTROL IS OFF" card goes; one small line under the row says INPUT / VIEW ONLY. Port, addresses, password stay under the row. **Status:** saved, work starting.
