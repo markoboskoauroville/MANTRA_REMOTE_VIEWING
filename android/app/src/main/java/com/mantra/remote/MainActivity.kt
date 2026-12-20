@@ -848,7 +848,6 @@ private fun Setup(prefs: android.content.SharedPreferences, s: Session) {
             Box(Modifier.size(28.dp).border(1.dp, Amber, CircleShape).clickable { activity?.finish() },
                 contentAlignment = Alignment.Center) { T("✕", Amber, 13) }
         }
-        ClaudeControlPrompt()   // v60: the accessibility link, only while Claude Control is off
         ShareThisPhone()        // v64: the built-in VNC server
         T("── MY MACHINES ─────────────────", Rule, 16)
         val list = online
@@ -2409,38 +2408,6 @@ private fun ServiceRow(sv: VmServices.Service, busy: String?, err: String?, onTa
 }
 
 
-/**
- * v60 (Marko, 15.11.2026: "I open Mantra Remote Viewing, and if accessibility is not enabled, it needs to put me a link to
- * get to accessibility and open the right part of settings ... as we do on other apps. We do it the same with TTT"):
- * while the Claude Control service is off, an amber PERMISSIONS card with one line and ENABLE CLAUDE CONTROL, which opens
- * Settings at our service (its row highlighted). Read again on every resume; it disappears once he switched it on.
- */
-@Composable
-private fun ClaudeControlPrompt() {
-    val ctx = LocalContext.current
-    var on by remember { mutableStateOf(claudeControlEnabled(ctx)) }
-    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    DisposableEffect(owner) {
-        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) on = claudeControlEnabled(ctx)
-        }
-        owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs) }
-    }
-    if (on) return
-    Column(
-        Modifier.fillMaxWidth().border(1.dp, Amber).background(BgRaised).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(Modifier.fillMaxWidth()) {
-            T("CLAUDE CONTROL IS OFF", AmberGlow, 14, bold = true, modifier = Modifier.weight(1f))
-            T("PERMISSIONS", Amber, 13, bold = true)
-        }
-        T("Lets Claude Code operate this phone with a visible pointer, local network only.", Color(0xFFF2DDB4), 14)
-        Key("ENABLE CLAUDE CONTROL", Modifier.fillMaxWidth(), size = 15) { openClaudeControlSettings(ctx) }
-    }
-}
-
 private const val CLAUDE_CONTROL = "com.mantra.remote/com.mantra.remote.ClaudeControl"
 
 /** The same test as TTT: is our component in ENABLED_ACCESSIBILITY_SERVICES? */
@@ -2537,14 +2504,25 @@ private fun ShareThisPhone() {
         Modifier.fillMaxWidth().border(1.dp, if (on) GreenOk else Rule).background(BgRaised).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Key(if (on) "SHARE THIS PHONE (VNC): ON" else "SHARE THIS PHONE (VNC): OFF", Modifier.fillMaxWidth(), active = on, size = 15) {
-            if (on) ScreenShareService.stop(ctx)
-            else {
-                val mpm = ctx.getSystemService(android.media.projection.MediaProjectionManager::class.java)
-                // the whole screen, never a single app (Android 14+ would offer that choice)
-                launcher.launch(mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()))
+        // v77 (Marko, 20.12.2026: "if Claude Control is enabled ... I cannot disable it because button is disappearing ...
+        // leave this on screen and give it status on off ... Share this phone on VNC and control be sharing the same row"):
+        // one row, two equal keys, both always there; lit = on. Android lets no app switch its own accessibility service,
+        // so CLAUDE CONTROL opens the service's page in Settings in both states; the state is read again on every resume.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Key(if (on) "SHARE PHONE: ON" else "SHARE PHONE: OFF", Modifier.weight(1f), active = on, size = 13, padH = 4) {
+                if (on) ScreenShareService.stop(ctx)
+                else {
+                    val mpm = ctx.getSystemService(android.media.projection.MediaProjectionManager::class.java)
+                    // the whole screen, never a single app (Android 14+ would offer that choice)
+                    launcher.launch(mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()))
+                }
+            }
+            Key(if (input) "CLAUDE CONTROL: ON" else "CLAUDE CONTROL: OFF", Modifier.weight(1f), active = input, size = 13, padH = 4) {
+                openClaudeControlSettings(ctx)
             }
         }
+        if (input) T("INPUT: viewers tap, swipe and type through Claude Control.", GreenOk, 12)
+        else T("VIEW ONLY: viewers see the screen but cannot touch it until CLAUDE CONTROL is on.", AmberGlow, 12)
         if (on) {
             val addrs = remember(on) { ScreenShareService.addresses() }
             T("PORT ${VncServer.PORT} ON " + addrs.joinToString("  ·  ").ifEmpty { "NO NETWORK" }, Cyan, 13)
@@ -2563,8 +2541,6 @@ private fun ShareThisPhone() {
             }
             Key("NEW RANDOM", Modifier.weight(1f), size = 13) { pw = ScreenShareService.newPassword(ctx); edit = pw; saved = true }
         }
-        if (input) T("INPUT: viewers tap, swipe and type through Claude Control.", GreenOk, 12)
-        else T("VIEW ONLY: viewers see the screen but cannot touch it until Claude Control is on (the card above).", AmberGlow, 12)
         if (note.isNotEmpty()) T("> $note", RedAlert, 13)
     }
 }
