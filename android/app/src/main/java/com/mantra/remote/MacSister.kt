@@ -109,6 +109,15 @@ object MacSister {
     fun switcherState(host: String): SwitcherState? = get(host, "/switcher/state", 3000)?.let { b ->
         runCatching { val j = JSONObject(String(b)); SwitcherState(j.optBoolean("open"), j.optInt("seq"), j.optJSONObject("picked")?.optString("name") ?: "") }.getOrNull()
     }
+    /** v78: the switcher's list for the phone's own grid: open now (last used first), then closed (last closed first). */
+    data class SwApp(val id: String, val name: String, val open: Boolean, val front: Boolean)
+    fun switcherList(host: String): List<SwApp>? = get(host, "/switcher/list", 4000)?.let { b ->
+        runCatching {
+            val a = JSONObject(String(b)).getJSONArray("apps")
+            (0 until a.length()).map { i -> val o = a.getJSONObject(i); SwApp(o.getString("id"), o.getString("name"), o.optBoolean("open"), o.optBoolean("front")) }
+        }.getOrNull()
+    }
+    fun iconBytes(host: String, id: String): ByteArray? = get(host, "/icon?id=" + URLEncoder.encode(id, "UTF-8"), 4000)
     fun switcherClose(host: String): Boolean = get(host, "/switcher/close", 3000) != null
 
     /** Switch to the app, or start it: true when the Mac did it. */

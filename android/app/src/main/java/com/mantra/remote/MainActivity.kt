@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -371,6 +372,10 @@ private class Session : Rfb.Listener {
     var phone by mutableStateOf<Phone?>(null)
     var dockApps by mutableStateOf<List<MacSister.DockApp>>(emptyList())
     var dockNote by mutableStateOf("")
+    /** v78: the phone's own APPLICATION SWITCHER screen and its list (Dock Switcher v20 /switcher/list) */
+    var appsOpen by mutableStateOf(false)
+    var swApps by mutableStateOf<List<MacSister.SwApp>>(emptyList())
+    var swNote by mutableStateOf("")
     val icons = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.graphics.ImageBitmap>()
 
     /**
@@ -1465,8 +1470,7 @@ private fun Live(s: Session) {
     // the phone's own shape, and the view zooms so the grid fills the phone; the thumb scrolls it (a drag) and taps an
     // app. The phone then watches /switcher/state: when an app was picked it zooms onto that app's front window (as the
     // APPS key did); a second press closes the grid and puts the view back as it was.
-    var switcherOpen by remember { mutableStateOf(false) }
-    val beforeSwitcher = remember { arrayOf<Any?>(null, null) }
+    val switcherOpen = s.appsOpen
     fun zoomOnto(x: Double, y: Double, ww0: Double, wh0: Double, size: Pair<Double, Double>, then: () -> Unit = {}) {
         val kx = if (size.first > 0) s.fbW / size.first else 1.0; val ky = if (size.second > 0) s.fbH / size.second else 1.0
         val px = (x + ww0 / 2) * kx; val py = (y + wh0 / 2) * ky
@@ -1492,58 +1496,30 @@ private fun Live(s: Session) {
             then()
         }, if (switch) 200L else 0L)
     }
-    fun switcherClose(restore: Boolean) {
-        switcherOpen = false
-        if (restore) { (beforeSwitcher[0] as? Float)?.let { zoom = it }; (beforeSwitcher[1] as? Offset)?.let { pan = it } }
-    }
-    fun switcherPress() {
-        val host = s.sisterHost.ifEmpty { MacFinder.MAC_TAILSCALE_IP }
-        if (switcherOpen) {
-            travelling("SWITCHER CLOSED")
-            switcherClose(true)
-            Thread { MacSister.switcherClose(host); view.post { s.landed() } }.start()
-            return
-        }
-        travelling("APPLICATION SWITCHER")
-        val r = monitorRect(monitor, s.fbW, s.fbH)
-        val vw = viewSize.width.toDouble(); val vh = viewSize.height.toDouble()
-        val aspect = if (vw > 0 && vh > 0) vw / vh else 0.45
+    // v78 (Marko, 20.12.2026: "I need to scroll on the remote computer which doesn't make any sense, it's too slow. So when
+    // I press application switcher actually my local UI should be opened with the same UI ... it sends API calls to this
+    // app, which is not displayed on the screen at all"): the grid is the phone's own screen (SwitcherScreen), the Mac
+    // shows nothing; a tap opens the app on the Mac (/open) and the view zooms onto its window.
+    fun switcherPress() { s.appsOpen = !s.appsOpen }
+    fun focusApp(host: String, name: String) {
         Thread {
-            val g = MacSister.switcherOpen(host, aspect, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
-            if (g == null) { view.post { s.pressed = "APPLICATION SWITCHER: THE MAC DID NOT ANSWER (DOCK SWITCHER v19?)" }; return@Thread }
-            val seq0 = g.seq
-            view.post {
-                beforeSwitcher[0] = zoom; beforeSwitcher[1] = pan
-                switcherOpen = true
-                zoomOnto(g.x, g.y, g.w, g.h, g.tw to g.th) { s.landed() }
+            var w: MacSister.Win? = null; var size = 0.0 to 0.0
+            for (t in 0 until 8) {                                // the app comes forward (or starts): its window appears
+                Thread.sleep(if (t == 0) 350L else 400L)
+                val got = MacSister.windows(host) ?: continue
+                val mine = got.first.filter { appMatch(it.app, name) }
+                if (mine.isNotEmpty()) { w = mine.filter { it.z >= 0 }.minByOrNull { it.z } ?: mine.maxBy { it.w * it.h }; size = got.second; break }
             }
-            // watch until it closes: a pick zooms onto the picked app's window
-            while (true) {
-                Thread.sleep(400)
-                val st = MacSister.switcherState(host) ?: continue
-                if (st.open) continue
-                if (st.seq == seq0 || st.picked.isEmpty()) { view.post { if (switcherOpen) switcherClose(true) }; return@Thread }
-                val name = st.picked
-                view.post { switcherOpen = false; s.pressed = name.uppercase() + " …"; s.pressedAt = System.currentTimeMillis() }
-                var w: MacSister.Win? = null; var size = 0.0 to 0.0
-                for (t in 0 until 8) {                            // the app comes forward (or starts): its window appears
-                    Thread.sleep(if (t == 0) 450L else 500L)
-                    val got = MacSister.windows(host) ?: continue
-                    val mine = got.first.filter { appMatch(it.app, name) }
-                    if (mine.isNotEmpty()) { w = mine.filter { it.z >= 0 }.minByOrNull { it.z } ?: mine.maxBy { it.w * it.h }; size = got.second; break }
+            val win = w
+            view.post {
+                if (win == null) { s.pressed = name.uppercase() + " · IN FRONT, NO WINDOW ON SCREEN"; s.pressedAt = System.currentTimeMillis() }
+                else zoomOnto(win.x, win.y, win.w, win.h, size) {
+                    appsBanner = name.uppercase()
+                    val shown = appsBanner
+                    view.postDelayed({ if (appsBanner == shown) appsBanner = "" }, 1300)
+                    s.pressed = name.uppercase() + " · IN FRONT"; s.pressedAt = System.currentTimeMillis()
+                    view.postDelayed({ s.landed() }, 1500)
                 }
-                val win = w
-                view.post {
-                    if (win == null) { switcherClose(true); s.pressed = name.uppercase() + " · IN FRONT, NO WINDOW ON SCREEN"; s.pressedAt = System.currentTimeMillis() }
-                    else zoomOnto(win.x, win.y, win.w, win.h, size) {
-                        appsBanner = name.uppercase()
-                        val shown = appsBanner
-                        view.postDelayed({ if (appsBanner == shown) appsBanner = "" }, 1300)
-                        s.pressed = name.uppercase() + " · IN FRONT"; s.pressedAt = System.currentTimeMillis()
-                        view.postDelayed({ s.landed() }, 1500)
-                    }
-                }
-                return@Thread
             }
         }.start()
     }
@@ -2162,6 +2138,12 @@ private fun Live(s: Session) {
             typing()
         }
     }
+    if (s.appsOpen) SwitcherScreen(s) { app ->
+        s.appsOpen = false
+        travelling(app.name)
+        val host = s.sisterHost.ifEmpty { MacFinder.MAC_TAILSCALE_IP }
+        Thread { if (MacSister.open(host, app.id)) focusApp(host, app.name) else s.pressed = "${app.name}: THE MAC DID NOT ANSWER" }.start()
+    }
     if (s.dockOpen) DockScreen(s, onMac = { s.dockOpen = false; dockOnMac() }) { app ->
         travelling(app.name)
         s.dockOpen = false
@@ -2226,6 +2208,77 @@ private fun DockScreen(s: Session, onMac: () -> Unit, onPick: (MacSister.DockApp
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * v78: the APPLICATION SWITCHER drawn by the phone (Marko, 20.12.2026: "my local UI should be opened with the same UI").
+ * Square tiles three across with no gaps, icon and name: the apps open now, the last used first (top left, lit), then
+ * OPEN BEFORE, CLOSED NOW. Scrolled here at the phone's own speed; the list is asked again every 3 s while open; icons
+ * are kept in the phone's cache folder, so they are fetched once.
+ */
+@Composable
+private fun SwitcherScreen(s: Session, onPick: (MacSister.SwApp) -> Unit) {
+    val ctx = LocalContext.current
+    androidx.activity.compose.BackHandler { s.appsOpen = false }
+    LaunchedEffect(Unit) {
+        val host = s.sisterHost.ifEmpty { MacFinder.MAC_TAILSCALE_IP }
+        val dir = java.io.File(ctx.cacheDir, "icons").apply { mkdirs() }
+        while (true) {
+            val list = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MacSister.switcherList(host) }
+            if (list == null) s.swNote = "THE DOCK SWITCHER ON THE MAC DOES NOT ANSWER (PORT ${MacSister.PORT}, v20 NEEDED)"
+            else {
+                s.swNote = ""; s.swApps = list
+                list.filter { it.id !in s.icons }.forEach { a ->
+                    val f = java.io.File(dir, a.id.replace(Regex("[^A-Za-z0-9._-]"), "_") + ".png")
+                    val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        if (f.exists()) f.readBytes() else MacSister.iconBytes(host, a.id)?.also { runCatching { f.writeBytes(it) } }
+                    }
+                    bytes?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }?.let { s.icons[a.id] = it.asImageBitmap() }
+                }
+            }
+            kotlinx.coroutines.delay(3000)
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Bg)) {
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { T("APPLICATION SWITCHER", Amber, 14, bold = true) }
+            Box(Modifier.size(36.dp).border(1.dp, Amber, CircleShape).clickable { s.appsOpen = false },
+                contentAlignment = Alignment.Center) { T("✕", Amber, 16) }
+        }
+        if (s.swNote.isNotEmpty()) T(s.swNote, RedAlert, 13)
+        val apps = s.swApps
+        if (apps.isEmpty()) { if (s.swNote.isEmpty()) T("> ASKING THE MAC …", GreenOk, 14); return@Column }
+        val open = apps.filter { it.open }; val closed = apps.filter { !it.open }
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), modifier = Modifier.fillMaxSize(),
+        ) {
+            fun tiles(list: List<MacSister.SwApp>, dim: Boolean, firstLit: Boolean) {
+                items(list.size, key = { list[it].id + dim }) { i ->
+                    val a = list[i]
+                    val lit = firstLit && i == 0
+                    Column(
+                        Modifier.aspectRatio(1f).background(BgRaised).border(if (lit) 3.dp else 0.5.dp, if (lit) Amber else Rule)
+                            .clickable { onPick(a) }.padding(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    ) {
+                        val icon = s.icons[a.id]
+                        val alpha = if (dim) 0.45f else 1f
+                        if (icon != null) androidx.compose.foundation.Image(icon, a.name, Modifier.fillMaxWidth(0.55f).aspectRatio(1f), alpha = alpha)
+                        else Box(Modifier.fillMaxWidth(0.55f).aspectRatio(1f))
+                        Spacer(Modifier.height(4.dp))
+                        T(a.name, if (dim) AmberDim else Color(0xFFF2F2F2), 12, oneLine = true)
+                    }
+                }
+            }
+            tiles(open, dim = false, firstLit = true)
+            if (closed.isNotEmpty()) {
+                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) { T("OPEN BEFORE, CLOSED NOW", AmberDim, 12) }
+                }
+                tiles(closed, dim = true, firstLit = false)
             }
         }
     }
