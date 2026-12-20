@@ -32,6 +32,10 @@ object MacFinder {
         val bonjour = Bonjour(c) { candidates += it }
         bonjour.start()
         val pool = Executors.newCachedThreadPool()
+        // v79 (measured 20.12.2026: the Mac on the phone's own HOTSPOT, Bonjour silent there, so the link went over
+        // Tailscale, and Tailscale was RELAYED through Warsaw (DERP waw, 114-163 ms) while the hotspot answers in ~3-25 ms):
+        // the phone's own local networks (hotspot and Wi-Fi) are swept for the port, every address at once
+        pool.submit { sweep(port).forEach { say("> FOUND ON THIS PHONE'S NETWORK: $it"); candidates += it } }
         try {
             val started = System.currentTimeMillis()
             val until = started + timeoutMs
@@ -49,6 +53,31 @@ object MacFinder {
         } finally {
             bonjour.stop(); pool.shutdownNow()
         }
+    }
+
+    /**
+     * Every IPv4 address of this phone's own local networks (hotspot ap0/wlan1/swlan0, Wi-Fi wlan0; never Tailscale,
+     * never mobile data), each /24 around it swept for [port] with a short connect: the addresses whose port opens.
+     */
+    fun sweep(port: Int, timeoutMs: Int = 300): List<String> {
+        val own = runCatching { java.net.NetworkInterface.getNetworkInterfaces().toList() }.getOrDefault(emptyList())
+            .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) && !it.name.startsWith("tun") && !it.name.startsWith("rmnet") }
+            .flatMap { it.interfaceAddresses }
+            .mapNotNull { a -> (a.address as? java.net.Inet4Address)?.takeIf { it.isSiteLocalAddress }?.hostAddress }
+            .filter { !it.startsWith("100.") }
+        if (own.isEmpty()) return emptyList()
+        val pool = Executors.newFixedThreadPool(64)
+        try {
+            val jobs = own.flatMap { me ->
+                val base = me.substringBeforeLast('.')
+                (1..254).map { "$base.$it" }.filter { it != me }.map { h ->
+                    pool.submit<String?> {
+                        runCatching { Socket().use { s -> s.connect(InetSocketAddress(h, port), timeoutMs); h } }.getOrNull()
+                    }
+                }
+            }
+            return jobs.mapNotNull { runCatching { it.get() }.getOrNull() }
+        } finally { pool.shutdownNow() }
     }
 
     /** Bonjour needs a moment to hear the Mac; the home address of last time is tried at once. */

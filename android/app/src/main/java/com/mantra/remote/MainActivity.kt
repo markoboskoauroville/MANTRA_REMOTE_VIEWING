@@ -386,7 +386,8 @@ private class Session : Rfb.Listener {
         val me = ++watching
         Thread({
             while (me == watching && wanted) {
-                if (sisterHost.isEmpty()) sisterHost = listOf(MacFinder.MAC_TAILSCALE_IP, host).firstOrNull { it.isNotEmpty() && MacSister.keys(it, -1) != null } ?: ""
+                // v79: the address the screen answered at first (the hotspot or Wi-Fi when local), Tailscale only after
+                if (sisterHost.isEmpty()) sisterHost = listOf(host, MacFinder.MAC_TAILSCALE_IP).firstOrNull { it.isNotEmpty() && MacSister.keys(it, -1) != null } ?: ""
                 val n = if (sisterHost.isEmpty()) null else MacSister.keys(sisterHost, keysSeen)
                 if (n == null) { sisterOk = false; sisterHost = ""; Thread.sleep(2000); continue }
                 sisterOk = true
