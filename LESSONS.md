@@ -121,3 +121,9 @@ v41 made L/R hold the button down; Marko meant that while L is lit every tap is 
   sent `com.tailscale.ipn.CONNECT_VPN` whenever no 100.x interface was up (v34 "Tailscale back after a restart").
   Found with `adb shell dumpsys activity broadcasts | grep -B3 -A6 CONNECT_VPN` -> `caller=com.mantra.remote`.
   Fix: the keeper no longer touches Tailscale; Tailscale restores its own state after a restart.
+
+## 20.12.2026 (v75, phonevnc record)
+- Headless emulator: start it with `-gpu swiftshader_indirect`, otherwise screencap/screenrecord give black app layers. A restart right after `emu kill` fails ("snapshot operation pending"): wait until the old qemu process is gone.
+- While the screen is shared (MediaProjection), Android 15 hides any app window that shows a password field (sensitive content protection): our first page has the Mac password field, so it records BLACK; the launcher and the remote-viewing screen record fine. Not a bug in VncServer.
+- The phone's VNC server answers an incremental update request only when a tile changed (it waits), so `phonevnc record` reads in a thread and writes frames by the wall clock.
+- The 8790 door: loopback (adb forward) is free, any other address needs X-Mantra-Token (door.token). Over Tailscale without adb the VNC share is the way in.

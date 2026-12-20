@@ -11,6 +11,7 @@ over Tailscale, with NO adb (Marko, 20.12.2026: one phone on mobile data, no Wi-
   phonevnc type "TEXT"                 typed into the focused field
   phonevnc key back|home|recents|enter|backspace
   phonevnc send FILE...                the file to the phone's Downloads by Taildrop (tailscale file cp), no adb
+  phonevnc record OUT.mp4 [SECONDS]    a screen recording through the share (default 30 s, 10 frames/s, ffmpeg)
   phonevnc check                       the share answers? (no password needed)
 
 Options (before the command): --host 100.67.149.40 (nothing-phone-2a) --port 5900 --pass-file FILE
@@ -92,9 +93,12 @@ class Vnc:
             b += c
         return bytes(b)
 
-    def shot(self):
-        self.s.sendall(struct.pack('>BBHHHH', 3, 0, 0, 0, self.w, self.h))
-        img = bytearray(self.w * self.h * 3)
+    def shot(self, incremental=False):
+        # incremental (record): only changed tiles come, drawn over the last picture
+        self.s.sendall(struct.pack('>BBHHHH', 3, 1 if incremental else 0, 0, 0, self.w, self.h))
+        if not incremental or getattr(self, 'img', None) is None or len(self.img) != self.w * self.h * 3:
+            self.img = bytearray(self.w * self.h * 3)
+        img = self.img
         while True:
             t = self.read(1)[0]
             if t == 0: break
@@ -114,7 +118,7 @@ class Vnc:
                 data = self.z.decompress(self.read(struct.unpack('>I', self.read(4))[0]))
                 self._zrle(img, data, x, y, w, h)
             elif enc == -223:
-                self.w, self.h = w, h; return self.shot()
+                self.w, self.h = w, h; self.img = None; return self.shot()
             else: die(f'encoding {enc} not known')
         return self.w, self.h, bytes(img)
 
@@ -208,6 +212,28 @@ def main(a):
             os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
             t = time.time(); w, h, rgb = v.shot(); png(out, w, h, rgb)
             print(f'{out} {w}x{h} in {time.time() - t:.1f} s')
+        elif cmd == 'record':
+            # wall-clock video: each tenth of a second gets the newest picture, so pauses keep their real length. The phone
+            # answers an incremental request only when something changed, so a reader thread waits for it meanwhile.
+            import threading
+            out = args[0] if args else '/tmp/claude-501/phonevnc.mp4'; secs = float(args[1]) if len(args) > 1 else 30
+            w, h, rgb = v.shot(); fps = 10; last = [rgb, 0]
+            def reader():
+                v.s.settimeout(None)
+                while True:
+                    try: nw, nh, nrgb = v.shot(incremental=True)
+                    except Exception: return
+                    if (nw, nh) == (w, h): last[0] = nrgb; last[1] += 1
+            threading.Thread(target=reader, daemon=True).start()
+            ff = subprocess.Popen(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+                                   '-s', f'{w}x{h}', '-r', str(fps), '-i', '-', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+                                   '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', out], stdin=subprocess.PIPE)
+            t0 = time.time()
+            for n in range(int(secs * fps)):
+                ff.stdin.write(bytes(last[0]))
+                time.sleep(max(0, t0 + (n + 1) / fps - time.time()))
+            ff.stdin.close(); ff.wait()
+            print(f'{out} {w}x{h}, {secs:.0f} s, {last[1]} updates from the phone')
         elif cmd == 'tap': x, y = map(int, args[:2]); v.pointer(1, x, y); time.sleep(0.05); v.pointer(0, x, y); print('tap', x, y)
         elif cmd == 'long':
             x, y = map(int, args[:2]); ms = int(args[2]) if len(args) > 2 else 800
