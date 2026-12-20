@@ -304,3 +304,15 @@ Earlier: "The user does not need to install anything in this app to be able to r
 
 19.11.2026, Marko (word for word): "Next update is that in my remote viewing application for VNC, I need to have also custom password without any security limitations. It can be even one one number."
 **Status:** saved first. The server's password is his to write (any length, one digit is fine, no rules); empty = no password (RFB security None).
+
+## 20.12.2026: Application Switcher (the phone's APPS key opens a full-screen app grid on the Mac)
+> "We now rename the button. Application Switcher you need to call it. And this button when it's pressed invites Application Switcher app which is already almost done. So you need to modify it a little bit so it starts when I press this button on Mac. ... I already have Mantra applications feature or name something like this. So this is the application which is going to be open in full screen on Mac and then my remote viewer is going to focus on this. It shows up applications in the grid view without any space. It's like a grid of buttons with icons and names of the apps. And then I can take the thumb and scroll through the list and press on the application I want to focus on. And this also application stores the history of open applications. And what is now open is at the top, at the bottom is what was open before but it's now closed. The order is changing depending on which last application I was opening. That one becomes top left."
+
+Strategy tab's reading (20.12.2026): it REPLACES the APPS key's step-through (item 162). Reuse Dock Switcher (Mantra).
+(1) Phone: APPS becomes APPLICATION SWITCHER; one press calls a new Dock Switcher door (/switcher/open) and the viewer
+zooms onto it; a second press or picking an app closes it. (2) Mac: a full-screen "Application Switcher" view on the
+screen the phone is viewing: square tiles with NO gaps, icon + name, thumb-sized on the phone, laid out as a tall column
+in the phone's portrait proportion (the phone sends its aspect); vertical scroll; a tap = switch to (or start) the app,
+close the switcher, the viewer goes to that app's window. (3) Order: open apps first, most recently used top left; below,
+apps that were open and are now closed, most recently closed first (small file, survives restart, cap ~60); live order.
+The ⌃ double-tap square stays. (4) Updater and existing doors untouched. **Status:** saved 20.12.2026, work starting.
