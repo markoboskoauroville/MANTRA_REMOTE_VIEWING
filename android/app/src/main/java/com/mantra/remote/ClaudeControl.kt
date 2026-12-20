@@ -84,7 +84,7 @@ class ClaudeControl : AccessibilityService() {
         fun remoteText(t: String) { instance?.typeText(t) }
         fun remoteBackspace() {
             val s = instance ?: return
-            val node = s.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return
+            val node = s.inputField() ?: return
             if (!node.isEditable) return
             val text = node.text?.toString() ?: return
             val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text.dropLast(1)) }
@@ -92,7 +92,7 @@ class ClaudeControl : AccessibilityService() {
         }
         fun remoteEnter() {
             val s = instance ?: return
-            val node = s.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return
+            val node = s.inputField() ?: return
             node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         }
     }
@@ -312,8 +312,15 @@ class ClaudeControl : AccessibilityService() {
         dispatch(p, 0, ms.toLong().coerceIn(50, 4000))
     }
 
+    // v73: the focused field in ANY window, not only the active one: with no window focused (a share running, the
+    // keyboard's window, an overlay in front) rootInActiveWindow found nothing and typed text from the Mac was lost
+    internal fun inputField(): AccessibilityNodeInfo? =
+        rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
+            ?: runCatching { windows.firstNotNullOfOrNull { it.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) } }.getOrNull()
+
     private fun typeText(t: String): Boolean {
-        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        val node = inputField() ?: return false
         if (!node.isEditable) return false
         val existing = node.text?.toString() ?: ""
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, existing + t) }

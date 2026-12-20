@@ -52,6 +52,17 @@
             android:name=".ScreenShareService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+        <!-- v73: Quick Settings tile "Share phone": straight to Android's screen-share question, or stops the share -->
+        <service
+            android:name=".ShareTile"
+            android:exported="true"
+            android:icon="@drawable/ic_share_tile"
+            android:label="Share phone"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- v30: keeps USB and wireless debugging on, and adb on 5555 -->
         <service
             android:name=".KeeperService"

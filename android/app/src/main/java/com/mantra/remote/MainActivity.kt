@@ -249,6 +249,20 @@ private const val BACKGROUND_MS = 5000L
 class MainActivity : ComponentActivity() {
     override fun onResume() { super.onResume(); AppUpdater.resume(this) }   // v50
 
+    // v73: the Quick Settings tile "Share phone" opens the app with ACTION_SHARE: Android's question comes at once
+    private val shareAsk = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { res ->
+        val data = res.data
+        if (res.resultCode == android.app.Activity.RESULT_OK && data != null) ScreenShareService.start(this, res.resultCode, data)
+    }
+    private fun shareFromTile(i: android.content.Intent?) {
+        if (i?.action != ACTION_SHARE || VncServer.on) return
+        i.action = null
+        val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        shareAsk.launch(mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()))
+    }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); shareFromTile(intent) }
+    companion object { const val ACTION_SHARE = "com.mantra.remote.SHARE_START" }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -276,6 +290,7 @@ class MainActivity : ComponentActivity() {
                 .put("status", session.status)
         })
         DebugKeeper.start(this)
+        shareFromTile(intent)
         // v20: nothing starts by itself; the first page is the list of machines (Marko, 2.11.2026: "I don't need auto
         // login. Remove the option completely")
     }
