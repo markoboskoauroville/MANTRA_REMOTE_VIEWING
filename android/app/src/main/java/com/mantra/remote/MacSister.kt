@@ -95,6 +95,22 @@ object MacSister {
         }.getOrNull()
     }
 
+    /** v76: the APPLICATION SWITCHER of Dock Switcher v19: its column in the VNC picture's pixels, the picture's size. */
+    data class Switcher(val x: Double, val y: Double, val w: Double, val h: Double, val tw: Double, val th: Double, val seq: Int)
+    fun switcherOpen(host: String, aspect: Double, px: Double, py: Double): Switcher? =
+        get(host, "/switcher/open?aspect=" + "%.4f".format(java.util.Locale.US, aspect) + "&px=${px.toInt()}&py=${py.toInt()}", 4000)?.let { b ->
+            runCatching {
+                val j = JSONObject(String(b))
+                if (!j.optBoolean("ok")) null
+                else Switcher(j.getDouble("x"), j.getDouble("y"), j.getDouble("w"), j.getDouble("h"), j.optDouble("tw", 0.0), j.optDouble("th", 0.0), j.optInt("seq"))
+            }.getOrNull()
+        }
+    data class SwitcherState(val open: Boolean, val seq: Int, val picked: String)
+    fun switcherState(host: String): SwitcherState? = get(host, "/switcher/state", 3000)?.let { b ->
+        runCatching { val j = JSONObject(String(b)); SwitcherState(j.optBoolean("open"), j.optInt("seq"), j.optJSONObject("picked")?.optString("name") ?: "") }.getOrNull()
+    }
+    fun switcherClose(host: String): Boolean = get(host, "/switcher/close", 3000) != null
+
     /** Switch to the app, or start it: true when the Mac did it. */
     fun open(host: String, id: String): Boolean = get(host, "/open?id=" + URLEncoder.encode(id, "UTF-8"), 4000) != null
 }

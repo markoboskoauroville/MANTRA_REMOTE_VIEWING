@@ -199,7 +199,7 @@ private fun helpText(label: String): String {
         l == "⇄" -> "Switches the picture between the two screens: the BenQ and the MacBook Pro. The small word under it is the screen you are watching now."
         l.contains("FULL") || l == "⛶" -> "Full screen: the phone turns sideways and the Mac fills it, with the keys as words at the sides. EXIT brings you back."
         l == "EXIT" -> "Leaves full screen."
-        l == "APPS" -> "The next application on the Mac, one at a time, in a fixed round (the Dock's order, then the others), around again after the last. It comes to the front on the Mac and the view zooms so its window fills the phone; its name shows for a moment. A long press: the application before. Minimised apps and apps with no window are skipped."
+        l == "APPLICATION" -> "APPLICATION SWITCHER: a full-screen grid of the Mac's applications opens on the Mac (Dock Switcher) and the view zooms so it fills the phone. The apps open now are on top, the one used last at top left; below them the apps that were open before and are closed now. Drag with the thumb to scroll, tap an app: it comes to the front (or starts) and the view zooms onto its window. A second press closes the grid."
         l.startsWith("VIEW") -> "View only: the mouse does not reach the Mac: no click, no drag, no scroll. You can watch, zoom and move around the picture; one finger moves the zoomed picture. The keys still work: ESC, DOCK, ⇥ (next tab), typing, every key. Tap again to use the mouse on the Mac."
         l == "⌘" -> "Command: a tap presses it down on the Mac (lit). The next key or click goes with it, then it is let go. A second tap on it lets it go without a key. ⌃ ⌥ ⌘ can be down together: ⌥ ⌘ then D."
         l == "⌥" -> "Option: a tap presses it down on the Mac (lit). The next key or click goes with it, then it is let go. A second tap on it lets it go without a key."
@@ -1459,6 +1459,96 @@ private fun Live(s: Session) {
         }.start()
     }
 
+    // v76 (Marko, 20.12.2026: "We now rename the button. Application Switcher you need to call it. And this button when
+    // it's pressed invites Application Switcher ... open in full screen on Mac and then my remote viewer is going to focus
+    // on this ... I can take the thumb and scroll through the list and press on the application I want to focus on"):
+    // one press asks Dock Switcher v19 (GET /switcher/open) for its full-screen grid on the monitor the phone views, in
+    // the phone's own shape, and the view zooms so the grid fills the phone; the thumb scrolls it (a drag) and taps an
+    // app. The phone then watches /switcher/state: when an app was picked it zooms onto that app's front window (as the
+    // APPS key did); a second press closes the grid and puts the view back as it was.
+    var switcherOpen by remember { mutableStateOf(false) }
+    val beforeSwitcher = remember { arrayOf<Any?>(null, null) }
+    fun zoomOnto(x: Double, y: Double, ww0: Double, wh0: Double, size: Pair<Double, Double>, then: () -> Unit = {}) {
+        val kx = if (size.first > 0) s.fbW / size.first else 1.0; val ky = if (size.second > 0) s.fbH / size.second else 1.0
+        val px = (x + ww0 / 2) * kx; val py = (y + wh0 / 2) * ky
+        val on = MONITORS.indexOfFirst { px >= it.x && px < it.x + it.w && py >= it.y && py < it.y + it.h }
+        val switch = on >= 0 && on != monitor && monitorRect(on, s.fbW, s.fbH)[2] != s.fbW
+        val target = if (switch) on else monitor
+        if (switch) monitor = on
+        view.postDelayed({
+            val r = monitorRect(target, s.fbW, s.fbH)
+            val vw = viewSize.width.toFloat(); val vh = viewSize.height.toFloat()
+            if (vw > 0 && r[2] > 0) {
+                val f = minOf(vw / r[2], vh / r[3])
+                val ww = (ww0 * kx).toFloat().coerceAtLeast(1f); val wh = (wh0 * ky).toFloat().coerceAtLeast(1f)
+                val fit = (minOf(vw / (ww * f), vh / (wh * f)) * 0.99f).coerceIn(1f, 8f)
+                val k = f * fit
+                val bx = (vw - r[2] * f) / 2f; val by = (vh - r[3] * f) / 2f
+                fun axis(v: Float, sz: Float, vv: Float, base: Float) =
+                    if (sz <= vv) (vv - sz) / 2f - base else v.coerceIn(vv - sz - base, -base)
+                zoom = fit
+                pan = Offset(axis(vw / 2f - bx - (px - r[0]).toFloat() * k, r[2] * k, vw, bx),
+                    axis(vh / 2f - by - (py - r[1]).toFloat() * k, r[3] * k, vh, by))
+            }
+            then()
+        }, if (switch) 200L else 0L)
+    }
+    fun switcherClose(restore: Boolean) {
+        switcherOpen = false
+        if (restore) { (beforeSwitcher[0] as? Float)?.let { zoom = it }; (beforeSwitcher[1] as? Offset)?.let { pan = it } }
+    }
+    fun switcherPress() {
+        val host = s.sisterHost.ifEmpty { MacFinder.MAC_TAILSCALE_IP }
+        if (switcherOpen) {
+            travelling("SWITCHER CLOSED")
+            switcherClose(true)
+            Thread { MacSister.switcherClose(host); view.post { s.landed() } }.start()
+            return
+        }
+        travelling("APPLICATION SWITCHER")
+        val r = monitorRect(monitor, s.fbW, s.fbH)
+        val vw = viewSize.width.toDouble(); val vh = viewSize.height.toDouble()
+        val aspect = if (vw > 0 && vh > 0) vw / vh else 0.45
+        Thread {
+            val g = MacSister.switcherOpen(host, aspect, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+            if (g == null) { view.post { s.pressed = "APPLICATION SWITCHER: THE MAC DID NOT ANSWER (DOCK SWITCHER v19?)" }; return@Thread }
+            val seq0 = g.seq
+            view.post {
+                beforeSwitcher[0] = zoom; beforeSwitcher[1] = pan
+                switcherOpen = true
+                zoomOnto(g.x, g.y, g.w, g.h, g.tw to g.th) { s.landed() }
+            }
+            // watch until it closes: a pick zooms onto the picked app's window
+            while (true) {
+                Thread.sleep(400)
+                val st = MacSister.switcherState(host) ?: continue
+                if (st.open) continue
+                if (st.seq == seq0 || st.picked.isEmpty()) { view.post { if (switcherOpen) switcherClose(true) }; return@Thread }
+                val name = st.picked
+                view.post { switcherOpen = false; s.pressed = name.uppercase() + " …"; s.pressedAt = System.currentTimeMillis() }
+                var w: MacSister.Win? = null; var size = 0.0 to 0.0
+                for (t in 0 until 8) {                            // the app comes forward (or starts): its window appears
+                    Thread.sleep(if (t == 0) 450L else 500L)
+                    val got = MacSister.windows(host) ?: continue
+                    val mine = got.first.filter { appMatch(it.app, name) }
+                    if (mine.isNotEmpty()) { w = mine.filter { it.z >= 0 }.minByOrNull { it.z } ?: mine.maxBy { it.w * it.h }; size = got.second; break }
+                }
+                val win = w
+                view.post {
+                    if (win == null) { switcherClose(true); s.pressed = name.uppercase() + " · IN FRONT, NO WINDOW ON SCREEN"; s.pressedAt = System.currentTimeMillis() }
+                    else zoomOnto(win.x, win.y, win.w, win.h, size) {
+                        appsBanner = name.uppercase()
+                        val shown = appsBanner
+                        view.postDelayed({ if (appsBanner == shown) appsBanner = "" }, 1300)
+                        s.pressed = name.uppercase() + " · IN FRONT"; s.pressedAt = System.currentTimeMillis()
+                        view.postDelayed({ s.landed() }, 1500)
+                    }
+                }
+                return@Thread
+            }
+        }.start()
+    }
+
     // ☰ MENU: the action keys become the menu bar's (Marko, 26.10.2026: "one button, which will switch all of these
     // action buttons into an action button for the menu bar, and when I exit, my normal action buttons are returning").
     // The Mac opens the menu by Accessibility; the arrows walk it; EXIT closes the menus the same way, never by ESC.
@@ -1846,7 +1936,7 @@ private fun Live(s: Session) {
         else {
             Key("⇄", Modifier.weight(0.7f), size = 22, sub = if (monitor == 0) "BENQ" else "MACBOOK", padH = 2) { monitor = 1 - monitor }
             Key("DOCK", Modifier.weight(1f), size = 14, padH = ROW_PAD, onLongClick = { dock() }) { dockHiding() }
-            Key("APPS", Modifier.weight(1f), size = 14, padH = ROW_PAD, onLongClick = { appsStep(-1) }) { appsStep(1) }
+            Key("APPLICATION", Modifier.weight(1.3f), active = switcherOpen, size = 11, sub = "SWITCHER", padH = 2) { switcherPress() }   // v76
             Key("LOGIN", Modifier.weight(1.05f), size = 14, padH = ROW_PAD) { login() }
             Key("☰", Modifier.weight(0.6f), size = 22, padH = ROW_PAD) { menuOn() }
         }
@@ -2013,7 +2103,7 @@ private fun Live(s: Session) {
                 RailKey("NEW", "TAB", RailState.OFF) { newTab() }
                 RailKey("NEXT", "TAB", RailState.OFF) { nextTab() }
                 if (!lx) RailKey("DOCK", null, RailState.OFF, onLongClick = { dock() }) { dockHiding() }
-                if (!lx) RailKey("APPS", null, RailState.OFF, onLongClick = { appsStep(-1) }) { appsStep(1) }
+                if (!lx) RailKey("APPLICATION", "SWITCHER", if (switcherOpen) RailState.ON else RailState.OFF) { switcherPress() }   // v76
                 if (lx) RailKey("TAB", "app", RailState.OFF) { vmNextApp() }
                 RailKey("SCROLL", null, if (scrollMode) RailState.ON else RailState.OFF) { scrollMode = !scrollMode }
                 RailKey("FPS", FPS[fpsIndex].first, RailState.OFF, onLongClick = { fpsMenu = true }) { fpsIndex = (fpsIndex + 1) % FPS.size }
