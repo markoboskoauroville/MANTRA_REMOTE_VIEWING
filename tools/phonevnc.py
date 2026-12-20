@@ -241,7 +241,8 @@ def main(a):
             x, y = map(int, args[:2]); n = int(args[2]) if len(args) > 2 else 3
             v.shot(); out = []
             for i in range(n):
-                v.s.sendall(struct.pack('>BBHHHH', 3, 1, 0, 0, v.w, v.h)); time.sleep(0.3)
+                # below the status bar only: its clock and recording timer change on their own every second
+                top = 160; v.s.sendall(struct.pack('>BBHHHH', 3, 1, 0, top, v.w, v.h - top)); time.sleep(0.3)
                 t = time.time(); v.pointer(1, x, y); time.sleep(0.03); v.pointer(0, x, y)
                 v.shot(incremental=True, send=False)             # returns when the phone sent its update
                 out.append((time.time() - t) * 1000); time.sleep(1.2)
