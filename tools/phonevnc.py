@@ -12,6 +12,7 @@ over Tailscale, with NO adb (Marko, 20.12.2026: one phone on mobile data, no Wi-
   phonevnc key back|home|recents|enter|backspace
   phonevnc send FILE...                the file to the phone's Downloads by Taildrop (tailscale file cp), no adb
   phonevnc record OUT.mp4 [SECONDS]    a screen recording through the share (default 30 s, 10 frames/s, ffmpeg)
+  phonevnc tapdelay X Y [N]            tap N times (default 3) and time each tap until the first changed pixels arrive
   phonevnc check                       the share answers? (no password needed)
 
 Options (before the command): --host 100.67.149.40 (nothing-phone-2a) --port 5900 --pass-file FILE
@@ -93,9 +94,9 @@ class Vnc:
             b += c
         return bytes(b)
 
-    def shot(self, incremental=False):
+    def shot(self, incremental=False, send=True):
         # incremental (record): only changed tiles come, drawn over the last picture
-        self.s.sendall(struct.pack('>BBHHHH', 3, 1 if incremental else 0, 0, 0, self.w, self.h))
+        if send: self.s.sendall(struct.pack('>BBHHHH', 3, 1 if incremental else 0, 0, 0, self.w, self.h))
         if not incremental or getattr(self, 'img', None) is None or len(self.img) != self.w * self.h * 3:
             self.img = bytearray(self.w * self.h * 3)
         img = self.img
@@ -234,6 +235,17 @@ def main(a):
                 time.sleep(max(0, t0 + (n + 1) / fps - time.time()))
             ff.stdin.close(); ff.wait()
             print(f'{out} {w}x{h}, {secs:.0f} s, {last[1]} updates from the phone')
+        elif cmd == 'tapdelay':
+            # an incremental request is waiting at the phone before the tap, so the first update that comes is the change
+            # the tap made: tap sent -> first changed tiles received (ms)
+            x, y = map(int, args[:2]); n = int(args[2]) if len(args) > 2 else 3
+            v.shot(); out = []
+            for i in range(n):
+                v.s.sendall(struct.pack('>BBHHHH', 3, 1, 0, 0, v.w, v.h)); time.sleep(0.3)
+                t = time.time(); v.pointer(1, x, y); time.sleep(0.03); v.pointer(0, x, y)
+                v.shot(incremental=True, send=False)             # returns when the phone sent its update
+                out.append((time.time() - t) * 1000); time.sleep(1.2)
+            print('tap -> picture ms:', ', '.join(f'{m:.0f}' for m in out), f'(median {sorted(out)[len(out)//2]:.0f})')
         elif cmd == 'tap': x, y = map(int, args[:2]); v.pointer(1, x, y); time.sleep(0.05); v.pointer(0, x, y); print('tap', x, y)
         elif cmd == 'long':
             x, y = map(int, args[:2]); ms = int(args[2]) if len(args) > 2 else 800
