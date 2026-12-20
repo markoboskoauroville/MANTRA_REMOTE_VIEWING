@@ -831,7 +831,7 @@ private fun Setup(prefs: android.content.SharedPreferences, s: Session) {
         }
     }
     Column(
-        Modifier.fillMaxSize().imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp),
+        Modifier.fillMaxSize().imePadding().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -841,10 +841,12 @@ private fun Setup(prefs: android.content.SharedPreferences, s: Session) {
                 activity?.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                     android.net.Uri.parse("https://github.com/markoboskoauroville/MANTRA_REMOTE_VIEWING/releases/latest")))
             }) {
-                T("MANTRA REMOTE VIEWING ▊", Amber, 26, bold = true)
-                T("v" + BuildConfig.VERSION_NAME, AmberDim, 13)   // v69 (Marko, 7.12.2026: "I just need to see v and version number")
+                // v75 (Marko, 20.12.2026: "This text takes too much space. Make it tiny, like a status line."): one line
+                T("MANTRA REMOTE VIEWING · v" + BuildConfig.VERSION_NAME, AmberDim, 13)
             }
-            Key("✕", Modifier.width(60.dp), size = 22) { activity?.finish() }   // closes the app: link, service (Tailscale stays on, v32)
+            // closes the app: link, service (Tailscale stays on, v32); v75: small, the height of the status line
+            Box(Modifier.size(28.dp).border(1.dp, Amber, CircleShape).clickable { activity?.finish() },
+                contentAlignment = Alignment.Center) { T("✕", Amber, 13) }
         }
         ClaudeControlPrompt()   // v60: the accessibility link, only while Claude Control is off
         ShareThisPhone()        // v64: the built-in VNC server
