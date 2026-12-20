@@ -199,7 +199,7 @@ private fun helpText(label: String): String {
         l == "⇄" -> "Switches the picture between the two screens: the BenQ and the MacBook Pro. The small word under it is the screen you are watching now."
         l.contains("FULL") || l == "⛶" -> "Full screen: the phone turns sideways and the Mac fills it, with the keys as words at the sides. EXIT brings you back."
         l == "EXIT" -> "Leaves full screen."
-        l == "APPS" -> "The view moves to the middle of the next open window on the Mac, at the zoom you have, on either screen: left to right, then around again. A long press: the window before. That app comes to the front on the Mac, so the next key (NEW TAB, ⇥, typing) goes to it."
+        l == "APPS" -> "The next application on the Mac, one at a time, in a fixed round (the Dock's order, then the others), around again after the last. It comes to the front on the Mac and the view zooms so its window fills the phone; its name shows for a moment. A long press: the application before. Minimised apps and apps with no window are skipped."
         l.startsWith("VIEW") -> "View only: the mouse does not reach the Mac: no click, no drag, no scroll. You can watch, zoom and move around the picture; one finger moves the zoomed picture. The keys still work: ESC, DOCK, ⇥ (next tab), typing, every key. Tap again to use the mouse on the Mac."
         l == "⌘" -> "Command: a tap presses it down on the Mac (lit). The next key or click goes with it, then it is let go. A second tap on it lets it go without a key. ⌃ ⌥ ⌘ can be down together: ⌥ ⌘ then D."
         l == "⌥" -> "Option: a tap presses it down on the Mac (lit). The next key or click goes with it, then it is let go. A second tap on it lets it go without a key."
@@ -1035,6 +1035,9 @@ private fun Live(s: Session) {
     var dockBefore by remember { mutableStateOf<DockBefore?>(null) }
     // v37: the window APPS stands on (its place in the Mac's list, left to right)
     var appsIndex by remember { mutableIntStateOf(-1) }
+    // v72: the application APPS stands on (its name, so a changed list keeps the round), and the big name over the picture
+    var appsCurrent by remember { mutableStateOf("") }
+    var appsBanner by remember { mutableStateOf("") }
     // v24: the mouse button locked down: 0 none, 1 the left (L long press, or D), 4 the right (R long press)
     var held by remember { mutableIntStateOf(0) }
     val dragHeld = held == 1
@@ -1359,44 +1362,83 @@ private fun Live(s: Session) {
         view.post { mouseAt = x to y }
         return "IN FRONT (CLICKED)"
     }
+    // v72 (Marko, 20.12.2026: "It should command tab application one at a time, press, and then zoom the view of remote
+    // viewer to that application ... like a pan and scan through every application ... without need to zoom and scroll"):
+    // APPS walks APPLICATIONS, not windows, in a fixed round: the running Dock apps in the Dock's order, then any other app
+    // with a window on screen, A to Z; after the last, the first again; a long press goes back. Each press brings the app to
+    // the front (/open: un-hides it, goes to its Space), asks /windows again, takes that app's front window (z from Dock
+    // Switcher v18; before that, its largest) and fits the zoom and pan so the window fills the phone, a small margin kept.
+    // An app with no window on screen after that (minimised, or none open) is skipped: nothing he minimised is pulled back.
+    fun appMatch(winApp: String, dockName: String): Boolean {
+        val a = winApp.trim(); val d = dockName.trim()
+        return a.equals(d, true) || (a.isNotEmpty() && d.isNotEmpty() && (a.contains(d, true) || d.contains(a, true)))
+    }
     fun appsStep(step: Int) {
         val host = s.sisterHost.ifEmpty { MacFinder.MAC_TAILSCALE_IP }
         travelling(if (step > 0) "APPS ▶" else "◀ APPS")
         Thread {
-            val got = MacSister.windows(host)
-            if (got == null || got.first.isEmpty()) { view.post { s.pressed = if (got == null) "APPS: THE MAC DID NOT ANSWER" else "APPS: NO OPEN WINDOW" }; return@Thread }
-            val (wins, size) = got
-            view.post {
-                val i = ((appsIndex + step) % wins.size + wins.size) % wins.size
-                appsIndex = i
-                val w = wins[i]
-                val kx = if (size.first > 0) s.fbW / size.first else 1.0; val ky = if (size.second > 0) s.fbH / size.second else 1.0
-                val px = (w.x + w.w / 2) * kx; val py = (w.y + w.h / 2) * ky
-                val on = MONITORS.indexOfFirst { px >= it.x && px < it.x + it.w && py >= it.y && py < it.y + it.h }
-                val switch = on >= 0 && on != monitor && monitorRect(on, s.fbW, s.fbH)[2] != s.fbW
-                val keepZoom = zoom
-                val target = if (switch) on else monitor
-                if (switch) monitor = on
-                view.postDelayed({
-                    val r = monitorRect(target, s.fbW, s.fbH)
-                    val vw = viewSize.width.toFloat(); val vh = viewSize.height.toFloat()
-                    if (vw > 0 && r[2] > 0) {
-                        val f = minOf(vw / r[2], vh / r[3]); val k = f * keepZoom
-                        val bx = (vw - r[2] * f) / 2f; val by = (vh - r[3] * f) / 2f
-                        fun axis(v: Float, sz: Float, vv: Float, base: Float) =
-                            if (sz <= vv) (vv - sz) / 2f - base else v.coerceIn(vv - sz - base, -base)
-                        zoom = keepZoom
-                        pan = Offset(axis(vw / 2f - bx - (px - r[0]).toFloat() * k, r[2] * k, vw, bx),
-                            axis(vh / 2f - by - (py - r[1]).toFloat() * k, r[3] * k, vh, by))
-                    }
-                    s.pressed = "${i + 1}/${wins.size} ${w.app.uppercase()}"; s.pressedAt = System.currentTimeMillis()
-                    Thread {
-                        val said = bringToFront(host, w, kx, ky)
-                        view.post { s.pressed = "${i + 1}/${wins.size} ${w.app.uppercase()} · $said"; s.pressedAt = System.currentTimeMillis()
-                            view.postDelayed({ s.landed() }, 1500) }
-                    }.start()
-                }, if (switch) 200L else 0L)
+            val first = MacSister.windows(host)
+            if (first == null) { view.post { s.pressed = "APPS: THE MAC DID NOT ANSWER" }; return@Thread }
+            val dock = MacSister.apps(host)?.also { got -> view.post { s.dockApps = got } } ?: s.dockApps
+            // the round: (name, Dock id or null)
+            val round = ArrayList<Pair<String, String?>>()
+            dock.filter { it.running }.forEach { round += it.name to it.id }
+            first.first.map { it.app.trim() }.filter { it.isNotEmpty() }.distinct()
+                .filter { w -> round.none { appMatch(w, it.first) } }.sortedBy { it.lowercase() }.forEach { round += it to null }
+            if (round.isEmpty()) { view.post { s.pressed = "APPS: NO OPEN APPLICATION" }; return@Thread }
+            val at = round.indexOfFirst { it.first.equals(appsCurrent, true) }
+            var i = if (at < 0) (if (step > 0) -1 else 0) else at
+            // try each app once at most: the first with a window on screen lands
+            for (tries in round.indices) {
+                i = ((i + step) % round.size + round.size) % round.size
+                val (name, id) = round[i]
+                var said = "IN FRONT"
+                if (id != null) { if (!MacSister.open(host, id)) said = "NOT IN FRONT" }
+                Thread.sleep(if (id != null) 450L else 0L)        // the Mac switches (and maybe its Space) before we look
+                val got = (if (id != null) MacSister.windows(host) else first) ?: first
+                val mine = got.first.filter { appMatch(it.app, name) }
+                if (mine.isEmpty()) continue                      // minimised, hidden with no window, or none open: next
+                val w = mine.filter { it.z >= 0 }.minByOrNull { it.z } ?: mine.maxBy { it.w * it.h }
+                val size = got.second
+                val n = i + 1; val total = round.size
+                view.post {
+                    appsCurrent = name
+                    appsIndex = i
+                    val kx = if (size.first > 0) s.fbW / size.first else 1.0; val ky = if (size.second > 0) s.fbH / size.second else 1.0
+                    val px = (w.x + w.w / 2) * kx; val py = (w.y + w.h / 2) * ky
+                    val on = MONITORS.indexOfFirst { px >= it.x && px < it.x + it.w && py >= it.y && py < it.y + it.h }
+                    val switch = on >= 0 && on != monitor && monitorRect(on, s.fbW, s.fbH)[2] != s.fbW
+                    val target = if (switch) on else monitor
+                    if (switch) monitor = on
+                    view.postDelayed({
+                        val r = monitorRect(target, s.fbW, s.fbH)
+                        val vw = viewSize.width.toFloat(); val vh = viewSize.height.toFloat()
+                        if (vw > 0 && r[2] > 0) {
+                            val f = minOf(vw / r[2], vh / r[3])
+                            // the window fills the view: its larger side against the phone's, 3 % margin, zoom 1..8 as a pinch
+                            val ww = (w.w * kx).toFloat().coerceAtLeast(1f); val wh = (w.h * ky).toFloat().coerceAtLeast(1f)
+                            val fit = (minOf(vw / (ww * f), vh / (wh * f)) * 0.97f).coerceIn(1f, 8f)
+                            val k = f * fit
+                            val bx = (vw - r[2] * f) / 2f; val by = (vh - r[3] * f) / 2f
+                            fun axis(v: Float, sz: Float, vv: Float, base: Float) =
+                                if (sz <= vv) (vv - sz) / 2f - base else v.coerceIn(vv - sz - base, -base)
+                            zoom = fit
+                            pan = Offset(axis(vw / 2f - bx - (px - r[0]).toFloat() * k, r[2] * k, vw, bx),
+                                axis(vh / 2f - by - (py - r[1]).toFloat() * k, r[3] * k, vh, by))
+                        }
+                        appsBanner = name.uppercase()
+                        val shown = appsBanner
+                        view.postDelayed({ if (appsBanner == shown) appsBanner = "" }, 1300)
+                        s.pressed = "$n/$total ${name.uppercase()} · $said"; s.pressedAt = System.currentTimeMillis()
+                        view.postDelayed({ s.landed() }, 1500)
+                        // an app the Dock does not know: the old way, a click on its title bar
+                        if (id == null) Thread { val r2 = bringToFront(host, w, kx, ky)
+                            view.post { s.pressed = "$n/$total ${name.uppercase()} · $r2"; s.pressedAt = System.currentTimeMillis() } }.start()
+                    }, if (switch) 200L else 0L)
+                }
+                return@Thread
             }
+            view.post { s.pressed = "APPS: NO APPLICATION HAS A WINDOW ON SCREEN" }
         }.start()
     }
 
@@ -1623,6 +1665,9 @@ private fun Live(s: Session) {
                 }
             }
         }
+        // v72: the app APPS landed on, big over the picture for a moment
+        if (appsBanner.isNotEmpty()) T(appsBanner, Amber, 30, bold = true, oneLine = true,
+            modifier = Modifier.align(Alignment.Center).background(Color(0xCC000000)).padding(horizontal = 18.dp, vertical = 10.dp))
     }
     }
 

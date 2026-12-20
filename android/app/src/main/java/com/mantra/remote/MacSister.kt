@@ -84,12 +84,13 @@ object MacSister {
         }
 
     /** v37: an open window on the Mac, in the VNC picture's pixels (Dock Switcher v16, GET /windows). */
-    data class Win(val app: String, val title: String, val x: Double, val y: Double, val w: Double, val h: Double)
+    /** v72: z = the stacking order (0 in front; Dock Switcher v18), -1 from an older Dock Switcher. */
+    data class Win(val app: String, val title: String, val x: Double, val y: Double, val w: Double, val h: Double, val z: Int = -1)
     fun windows(host: String): Pair<List<Win>, Pair<Double, Double>>? = get(host, "/windows", 4000)?.let { b ->
         runCatching {
             val j = JSONObject(String(b)); val a = j.getJSONArray("windows")
             (0 until a.length()).map { i -> val o = a.getJSONObject(i)
-                Win(o.optString("app"), o.optString("title"), o.getDouble("x"), o.getDouble("y"), o.getDouble("w"), o.getDouble("h")) } to
+                Win(o.optString("app"), o.optString("title"), o.getDouble("x"), o.getDouble("y"), o.getDouble("w"), o.getDouble("h"), o.optInt("z", -1)) } to
                 (j.optDouble("tw", 0.0) to j.optDouble("th", 0.0))
         }.getOrNull()
     }
